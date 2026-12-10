@@ -18,11 +18,37 @@
 #define RV003USB_EVENT_DEBUGGING 0
 #define RV003USB_HANDLE_IN_REQUEST 1
 #define RV003USB_OTHER_CONTROL 1
-#define RV003USB_HANDLE_USER_DATA 0
+#define RV003USB_HANDLE_USER_DATA 1
 #define RV003USB_HID_FEATURES 1
 #define RV003USB_USE_REBOOT_FEATURE_REPORT 0
 
+/* Reboot interface: a vendor HID collection so the host can read back the
+ * init error code and ask the device to restart into the USB bootloader.
+ * SET_REPORT [0xAA, 0xBA] -> reboot; GET_REPORT 0xAA -> [0xAA, error_code]. */
+#define U2HTS_V003J4_REBOOT_REPORT_ID 0xAA
+#define U2HTS_V003J4_REBOOT_VALUE 0xBA
+
+#define U2HTS_V003J4_REBOOT_HID_REPORT_DESC                                    \
+  0x06, 0x00, 0xFF,                        /* (GLOBAL) USAGE_PAGE  Vendor */  \
+      0x09, 0xAA,                          /* (LOCAL)  USAGE       Vendor 0xAA */ \
+      0xA1, 0x01,                          /* (MAIN)   COLLECTION  Application */ \
+      0x85, U2HTS_V003J4_REBOOT_REPORT_ID, /* (GLOBAL) REPORT_ID */           \
+      0x09, 0x01,                          /* (LOCAL)  USAGE */                \
+      0x15, 0x00,                          /* (GLOBAL) LOGICAL_MINIMUM 0 */    \
+      0x25, 0xFF,                          /* (GLOBAL) LOGICAL_MAXIMUM 255 */  \
+      0x75, 0x08,                          /* (GLOBAL) REPORT_SIZE 8 */        \
+      0x95, 0x01,                          /* (GLOBAL) REPORT_COUNT 1 */       \
+      0xB1, 0x02,                          /* (MAIN)   FEATURE */              \
+      0xC0                                 /* (MAIN)   END_COLLECTION */
+
+/* iSerialNumber: generated at runtime from the chip's 64-bit UID
+ * (ESIG 0x1FFFF7E8, UNIID3 is 0xFFFFFFFF on V003). */
+#define U2HTS_USB_SERIAL_UID_BYTES 8
+#define U2HTS_USB_SERIAL_CHARS (U2HTS_USB_SERIAL_UID_BYTES * 2)
+#define U2HTS_USB_SERIAL_DESC_LEN (2 + U2HTS_USB_SERIAL_CHARS * 2)
+
 #ifndef __ASSEMBLER__
+void u2hts_usb_serial_init(void);
 #ifdef INSTANCE_DESCRIPTORS
 /* USB Device Descriptor */
 typedef struct __packed {
@@ -65,7 +91,7 @@ static const USB_DEV_DESCR u2hts_device_desc = {
 #include "u2hts_hid_report_descriptor.h"
 
 static const uint8_t u2hts_hid_report_desc[] = {
-    U2HTS_HID_REPORT_DESCRIPTOR_START,
+    U2HTS_HID_REPORT_TP_DESC(U2HTS_HID_REPORT_TP_ID),
     U2HTS_HID_REPORT_TP, /* Touch Point 1  */
     U2HTS_HID_REPORT_TP, /* Touch Point 2  */
     U2HTS_HID_REPORT_TP, /* Touch Point 3  */
@@ -74,6 +100,7 @@ static const uint8_t u2hts_hid_report_desc[] = {
     U2HTS_HID_REPORT_TP_INFO,
     U2HTS_HID_REPORT_TP_MAX_COUNT_DESC(U2HTS_HID_REPORT_TP_MAX_COUNT_ID),
     U2HTS_HID_REPORT_DESCRIPTOR_END,
+    U2HTS_V003J4_REBOOT_HID_REPORT_DESC,
 };
 
 static const uint8_t config_descriptor[] = {
@@ -121,9 +148,6 @@ static const uint8_t config_descriptor[] = {
 
 #define STR_MANUFACTURER u"U2HTS"
 #define STR_PRODUCT u"USB to HID Touchscreen"
-#ifndef STR_SERIAL
-#define STR_SERIAL u"U2HTS_V003J4"
-#endif
 
 struct usb_string_descriptor_struct {
   uint8_t bLength;
@@ -137,8 +161,24 @@ const static struct usb_string_descriptor_struct string1
                                            STR_MANUFACTURER};
 const static struct usb_string_descriptor_struct string2
     __attribute__((section(".rodata"))) = {sizeof(STR_PRODUCT), 3, STR_PRODUCT};
-const static struct usb_string_descriptor_struct string3
-    __attribute__((section(".rodata"))) = {sizeof(STR_SERIAL), 3, STR_SERIAL};
+
+/* UTF-16LE hex string, filled by u2hts_usb_serial_init() before usb_setup() */
+uint8_t u2hts_usb_serial_desc[U2HTS_USB_SERIAL_DESC_LEN];
+
+void u2hts_usb_serial_init(void) {
+  static const char hex[] = "0123456789abcdef";
+  const volatile uint32_t* uid = (const volatile uint32_t*)0x1FFFF7E8;
+  u2hts_usb_serial_desc[0] = U2HTS_USB_SERIAL_DESC_LEN;  /* bLength */
+  u2hts_usb_serial_desc[1] = 0x03;                       /* bDescriptorType */
+  for (int i = 0; i < U2HTS_USB_SERIAL_UID_BYTES / 4; i++) {
+    uint32_t w = uid[i];
+    for (int j = 0; j < 8; j++) {
+      uint8_t* p = &u2hts_usb_serial_desc[2 + (i * 8 + j) * 2];
+      p[0] = hex[(w >> (28 - j * 4)) & 0xF];
+      p[1] = 0;
+    }
+  }
+}
 
 // This table defines which descriptor data is sent for each specific
 // request from the host (in wValue and wIndex).
@@ -157,7 +197,7 @@ const static struct descriptor_list_struct {
     {0x00000300, (const uint8_t*)&string0, 4},
     {0x04090301, (const uint8_t*)&string1, sizeof(STR_MANUFACTURER)},
     {0x04090302, (const uint8_t*)&string2, sizeof(STR_PRODUCT)},
-    {0x04090303, (const uint8_t*)&string3, sizeof(STR_SERIAL)}};
+    {0x04090303, u2hts_usb_serial_desc, sizeof(u2hts_usb_serial_desc)}};
 #define DESCRIPTOR_LIST_ENTRIES \
   ((sizeof(descriptor_list)) / (sizeof(struct descriptor_list_struct)))
 

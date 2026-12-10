@@ -1,0 +1,58 @@
+diff --git a/bootloader/bootloader.c b/bootloader/bootloader.c
+index 9181888..a34afc5 100644
+--- a/bootloader/bootloader.c
++++ b/bootloader/bootloader.c
+@@ -40,7 +40,7 @@
+ 
+ // Timeout for bootloader after power-up, set to 0 to stay in bootloader forever
+ // 75ms per unit; 67 ~= 5s
+-#define BOOTLOADER_TIMEOUT_PWR 67
++#define BOOTLOADER_TIMEOUT_PWR 0
+ 
+ // Timeout (reset) for bootloader once USB Host is detected, set to 0 to stay in bootloader forever
+ // 75ms per unit; 0 costs 28 Bytes, >0 costs 48 Bytes; Comment out if not used
+@@ -112,10 +112,13 @@ void boot_usercode()
+ 	FLASH->STATR = 0; // 1<<14 is zero, so, boot user code.
+ 	// FLASH->CTLR = CR_LOCK_Set;    // Not needed, flash is locked at reboot (soft reboot counts, I checked)
+ 	PFIC->SCTLR = 1<<31;
++	__builtin_unreachable();
+ }
+ 
+ int main()
+ {
++	if( !(FLASH->STATR & FLASH_STATR_MODE) && *(volatile uint32_t *)0x08000000 != 0xFFFFFFFF )
++		boot_usercode();
+ 	// In the bootloader, the normal ch32fun startup doesn't happen, so to enable the systick, we have to manually enable it,
+ 	// and configure it.  This enables and configures it for high speed.
+ 	SysTick->CTLR = 5;
+diff --git a/bootloader/ch32v003fun-usb-bootloader.ld b/bootloader/ch32v003fun-usb-bootloader.ld
+index 753bc9f..e32aff6 100644
+--- a/bootloader/ch32v003fun-usb-bootloader.ld
++++ b/bootloader/ch32v003fun-usb-bootloader.ld
+@@ -3,7 +3,7 @@ ENTRY( InterruptVector )
+ MEMORY
+ {
+ 	/* Actually at 0x1FFFF000 but the system maps it to 0x00000000 */
+-	FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 1916
++	FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 1908
+ 	SECRET (rx) : ORIGIN = 0x0000077C, LENGTH = 4
+ 	RAM (xrw)	: ORIGIN = 0x20000000, LENGTH = 2K
+ }
+diff --git a/bootloader/usb_config.h b/bootloader/usb_config.h
+index b9b05ab..2ee5fc5 100644
+--- a/bootloader/usb_config.h
++++ b/bootloader/usb_config.h
+@@ -15,10 +15,10 @@
+ 	PC2 D-
+ 	PC4 D-_PU
+ */
++#define USB_PORT A     // [A,C,D] GPIO Port to use with D+, D- and DPU
++#define USB_PIN_DP 1   // [0-4] GPIO Number for USB D+ Pin
++#define USB_PIN_DM 2   // [0-4] GPIO Number for USB D- Pin
+ 
+-#define USB_PORT D     // [A,C,D] GPIO Port to use with D+, D- and DPU
+-#define USB_PIN_DP 3   // [0-4] GPIO Number for USB D+ Pin
+-#define USB_PIN_DM 4   // [0-4] GPIO Number for USB D- Pin
+ //#define USB_DPU_PORT A  // [A,C,D] Override GPIO Port for DPU
+ #define USB_PIN_DPU 5  // [0-7] GPIO for feeding the 1.5k Pull-Up on USB D- Pin; Comment out if not used / tied to 3V3!
+ 

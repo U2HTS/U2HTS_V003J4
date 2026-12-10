@@ -18,6 +18,22 @@ cmake -B build -DTOUCH_CONTROLLER=./u2hts_touch_controllers/gt9xx.c
 cmake --build build
 ```
 
+# 进入下载模式
+固件在触摸接口上附带一个厂商 HID 集合（`Usage Page 0xFF00`，`Usage 0xAA`）。
+
+`GET_REPORT 0xAA` 返回初始化错误码，`SET_REPORT [0xAA, 0xBA]` 会置 `FLASH->STATR.MODE` 并复位进入 bootloader：
+```python
+import hid
+
+dev = next(hid.Device(path=d['path']) for d in hid.enumerate()
+           if d['usage_page'] == 0xFF00 and d['usage'] == 0xAA)
+print(dev.get_feature_report(0xAA, 2))  # [0xAA, error_code]
+dev.send_feature_report(bytes([0xAA, 0xBA]))
+```
+
+烧录完成后用 `minichlink -b` 让设备回到应用。  
+需要烧录本仓库构建的 bootloader，否则 `STATR.MODE` 会被忽略，设备仍会启动应用。
+
 # 回报率
 使用`dummy_test.c`测得最大回报率约为`250hz`。
 

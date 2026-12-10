@@ -21,4 +21,8 @@ inline static void u2hts_pins_init() {
     funPinMode(PC4, GPIO_Speed_30MHz | GPIO_CNF_OUT_OD);
 }
 
+/* Bring up USB with the reboot interface so the host can read the init error
+ * code and restart the device into the bootloader. */
+void u2hts_v003j4_usb_init_hid_reboot_dl_interface(uint8_t error_code);
+
 #endif

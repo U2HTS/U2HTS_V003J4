@@ -10,7 +10,9 @@ int main() {
       .polling_mode = true,
   };
   U2HTS_ERROR_CODES ret = u2hts_init(&cfg);
-  if (ret)
+  if (ret) {
+    u2hts_v003j4_usb_init_hid_reboot_dl_interface(ret);
     while (1);
+  }
   while (1) u2hts_task();
 }

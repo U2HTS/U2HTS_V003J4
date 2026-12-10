@@ -19,6 +19,22 @@ cmake -B build -DTOUCH_CONTROLLER=./u2hts_touch_controllers/gt9xx.c
 cmake --build build
 ```
 
+# Enter Download Mode
+The firmware exposes a vendor HID collection (`Usage Page 0xFF00`, `Usage 0xAA`) on the touch interface.
+
+`GET_REPORT 0xAA` returns the init error code, `SET_REPORT [0xAA, 0xBA]` sets `FLASH->STATR.MODE` and resets into the bootloader:
+```python
+import hid
+
+dev = next(hid.Device(path=d['path']) for d in hid.enumerate()
+           if d['usage_page'] == 0xFF00 and d['usage'] == 0xAA)
+print(dev.get_feature_report(0xAA, 2))  # [0xAA, error_code]
+dev.send_feature_report(bytes([0xAA, 0xBA]))
+```
+
+Use `minichlink -b` to boot back into the application after flashing.  
+Requires the bootloader built from this repo, otherwise `STATR.MODE` is ignored and the device boots the application again.
+
 # Report Rate
 Max report rate ~ `250hz` measured using `getevent -r` with `dummy_test.c` driver.  
 `rv003usb` only supports USB LowSpeed, with a limit of maximum endpoint transfer size `8`.

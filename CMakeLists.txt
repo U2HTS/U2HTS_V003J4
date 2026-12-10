@@ -26,10 +26,35 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE MinSizeRel CACHE STRING "" FORCE)
 endif()
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -g -Os -march=rv32ec -mabi=ilp32e -DCH32V003 -ffunction-sections -fdata-sections -fmessage-length=0 -msmall-data-limit=8 -fno-tree-loop-distribute-patterns -Wall -I/usr/include/newlib")
-set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -g -march=rv32ec -mabi=ilp32e")
+add_compile_options(
+    -march=rv32ec
+    -mabi=ilp32e
+    -ffunction-sections
+    -fdata-sections
+    -fmessage-length=0
+    -msmall-data-limit=8
+    -fno-tree-loop-distribute-patterns
+    -Wall
+    -I/usr/include/newlib
+)
 
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+add_link_options(
+    -march=rv32ec
+    -mabi=ilp32e
+    -ffunction-sections
+    -fdata-sections
+    -I/usr/include/newlib
+    -Wl,--gc-sections
+    -Wl,--print-memory-usage
+    -nostdlib
+    -static-libgcc
+    -nostartfiles
+)
+
+add_compile_definitions(
+    CH32V003
+)
+
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # u2hts_core cache overrides must come BEFORE add_subdirectory
@@ -62,17 +87,14 @@ target_include_directories(U2HTS_V003J4 PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/CH32V00x_lib_i2c
 )
 
-target_link_libraries(U2HTS_V003J4 PRIVATE u2hts_core -lgcc)
+target_link_libraries(U2HTS_V003J4 PRIVATE
+    u2hts_core 
+    gcc
+)
 
 target_link_options(U2HTS_V003J4 PRIVATE
-    -march=rv32ec 
-    -mabi=ilp32e
-    -nostdlib
-    -static-libgcc
     -L${CMAKE_CURRENT_LIST_DIR}/ch32fun/misc
     -T ${CMAKE_CURRENT_LIST_DIR}/ch32v003_flash.ld
-    -Wl,--gc-sections
-    -Wl,--print-memory-usage
     -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.map
 )
 
@@ -81,8 +103,69 @@ set(BIN_FILE ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.bin)
 set(LST_FILE ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.lst)
 
 add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${CMAKE_PROJECT_NAME}> ${HEX_FILE}
-        COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${CMAKE_PROJECT_NAME}> ${BIN_FILE}
-        COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${CMAKE_PROJECT_NAME}> > ${LST_FILE}
-        BYPRODUCTS ${HEX_FILE} ${BIN_FILE} ${LST_FILE}
+    COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${CMAKE_PROJECT_NAME}> ${HEX_FILE}
+    COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${CMAKE_PROJECT_NAME}> ${BIN_FILE}
+    COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${CMAKE_PROJECT_NAME}> > ${LST_FILE}
+    BYPRODUCTS ${HEX_FILE} ${BIN_FILE} ${LST_FILE}
+)
+
+set(BL_PATCH_FILE ${CMAKE_CURRENT_LIST_DIR}/bootloader.patch)
+set(BL_SRC_DIR ${CMAKE_CURRENT_BINARY_DIR}/bootloader_src)
+set(BL_ORIG_FILES
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/bootloader/bootloader.c
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/bootloader/usb_config.h
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/bootloader/ch32v003fun-usb-bootloader.ld
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/bootloader/funconfig.h
+)
+set(BL_SRC_FILES
+    ${BL_SRC_DIR}/bootloader.c
+    ${BL_SRC_DIR}/usb_config.h
+    ${BL_SRC_DIR}/ch32v003fun-usb-bootloader.ld
+    ${BL_SRC_DIR}/funconfig.h
+)
+
+add_custom_command(
+    OUTPUT ${BL_SRC_FILES}
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${BL_SRC_DIR}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${BL_SRC_DIR}
+    COMMAND ${CMAKE_COMMAND} -E copy ${BL_ORIG_FILES} ${BL_SRC_DIR}
+    COMMAND patch -p2 -d ${BL_SRC_DIR} -i ${BL_PATCH_FILE}
+    DEPENDS ${BL_PATCH_FILE} ${BL_ORIG_FILES}
+    COMMENT "Applying bootloader patch to build-tree copy"
+    VERBATIM
+)
+
+set_source_files_properties(
+    ${BL_SRC_DIR}/usb_config.h
+    ${BL_SRC_DIR}/funconfig.h
+    ${BL_SRC_DIR}/ch32v003fun-usb-bootloader.ld
+    PROPERTIES HEADER_FILE_ONLY TRUE
+)
+
+add_executable(bootloader 
+    ${BL_SRC_FILES}
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/rv003usb/rv003usb.S
+)
+
+target_include_directories(bootloader PRIVATE 
+    ${BL_SRC_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/ch32fun/ch32fun
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/rv003usb
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/lib
+)
+
+target_compile_definitions(bootloader PRIVATE
+    USE_TINY_BOOT
+)
+
+target_link_options(bootloader PRIVATE
+    -T ${BL_SRC_DIR}/ch32v003fun-usb-bootloader.ld
+    -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/bootloader.map
+)
+
+add_custom_command(TARGET bootloader POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -Oihex ${CMAKE_CURRENT_BINARY_DIR}/bootloader ${CMAKE_CURRENT_BINARY_DIR}/bootloader.hex
+    COMMAND ${CMAKE_OBJCOPY} -Obinary ${CMAKE_CURRENT_BINARY_DIR}/bootloader ${CMAKE_CURRENT_BINARY_DIR}/bootloader.bin
+    COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble ${CMAKE_CURRENT_BINARY_DIR}/bootloader > ${CMAKE_CURRENT_BINARY_DIR}/bootloader.lst
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/bootloader.hex ${CMAKE_CURRENT_BINARY_DIR}/bootloader.bin ${CMAKE_CURRENT_BINARY_DIR}/bootloader.lst
 )
