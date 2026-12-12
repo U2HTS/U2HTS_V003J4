@@ -10,7 +10,6 @@ static uint8_t usb_ctrl_buf[8] = {0};
 static volatile bool transfer_done = false;
 static volatile uint8_t tx_offset = 0;
 static volatile uint8_t u2hts_error_code = 0;
-static volatile uint8_t reboot_armed = 0;
 
 i2c_device_t dev = {
     .clkr = 0,
@@ -103,27 +102,19 @@ void usb_handle_hid_get_report_start(struct usb_endpoint* e, int reqLen,
 
 void usb_handle_hid_set_report_start(struct usb_endpoint* e, int reqLen,
                                      uint32_t lValueLSBIndexMSB) {
+  UNUSED(lValueLSBIndexMSB);
   e->opaque = usb_ctrl_buf;
   e->max_len = reqLen;
-  /* wValue = report type (MSB) | report ID (LSB) */
-  reboot_armed = (lValueLSBIndexMSB & 0xFFFF) ==
-                 ((0x03 << 8) | U2HTS_V003J4_REBOOT_REPORT_ID);
 }
 
 void usb_handle_user_data(struct usb_endpoint* e, int endp, uint8_t* data,
                           int len, struct rv003usb_internal* ist) {
-  UNUSED(e);
   UNUSED(ist);
-  if (endp != 0 || !reboot_armed) return;
-  reboot_armed = 0;
+  if (endp != 0) return;
   if (len < 2 || data[0] != U2HTS_V003J4_REBOOT_REPORT_ID ||
       data[1] != U2HTS_V003J4_REBOOT_VALUE)
     return;
-  /* Ask the bootloader to stay in download mode on the next reset. */
-  FLASH->BOOT_MODEKEYR = FLASH_KEY1;
-  FLASH->BOOT_MODEKEYR = FLASH_KEY2;
-  FLASH->STATR = FLASH_STATR_MODE;
-  NVIC_SystemReset();
+  e->custom = 1;
 }
 
 void usb_handle_user_in_request(struct usb_endpoint* e, uint8_t* scratchpad,
@@ -140,8 +131,16 @@ void usb_handle_user_in_request(struct usb_endpoint* e, uint8_t* scratchpad,
                     sendtok);
       tx_offset += chunk;
     }
-  } else
+  } else {
     usb_send_empty(sendtok);
+    if (!endp && e->custom) {
+      e->custom = 0;
+      FLASH->BOOT_MODEKEYR = FLASH_KEY1;
+      FLASH->BOOT_MODEKEYR = FLASH_KEY2;
+      FLASH->STATR = FLASH_STATR_MODE;
+      NVIC_SystemReset();
+    }
+  }
 }
 
 void usb_handle_other_control_message(struct usb_endpoint* e, struct usb_urb* s,
