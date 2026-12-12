@@ -70,7 +70,7 @@ set(TOUCH_CONTROLLER ${CMAKE_CURRENT_LIST_DIR}/u2hts_touch_controllers/gt9xx.c
 set_source_files_properties(${TOUCH_CONTROLLER} PROPERTIES COMPILE_FLAGS -fno-lto)
 
 add_executable(U2HTS_V003J4
-    ${CMAKE_CURRENT_LIST_DIR}/ch32fun/ch32fun/ch32fun.c
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/ch32fun/ch32fun/ch32fun.c
     ${CMAKE_CURRENT_LIST_DIR}/u2hts_v003j4.c
     ${CMAKE_CURRENT_LIST_DIR}/rv003usb/rv003usb/rv003usb.S
     ${CMAKE_CURRENT_LIST_DIR}/rv003usb/rv003usb/rv003usb.c
@@ -81,7 +81,7 @@ add_executable(U2HTS_V003J4
 
 target_include_directories(U2HTS_V003J4 PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
-    ${CMAKE_CURRENT_LIST_DIR}/ch32fun/ch32fun
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/ch32fun/ch32fun
     ${CMAKE_CURRENT_LIST_DIR}/ch32fun/extralibs
     ${CMAKE_CURRENT_LIST_DIR}/rv003usb/rv003usb
     ${CMAKE_CURRENT_LIST_DIR}/CH32V00x_lib_i2c
@@ -149,7 +149,7 @@ add_executable(bootloader
 
 target_include_directories(bootloader PRIVATE 
     ${BL_SRC_DIR}
-    ${CMAKE_CURRENT_LIST_DIR}/ch32fun/ch32fun
+    ${CMAKE_CURRENT_LIST_DIR}/rv003usb/ch32fun/ch32fun
     ${CMAKE_CURRENT_LIST_DIR}/rv003usb/rv003usb
     ${CMAKE_CURRENT_LIST_DIR}/rv003usb/lib
 )
